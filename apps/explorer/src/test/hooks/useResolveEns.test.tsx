@@ -1,4 +1,5 @@
-import { SupportedChainId } from '@cowprotocol/cow-sdk'
+import { getPublicClient } from '@cowprotocol/common-utils'
+import { EvmChains, SupportedChainId } from '@cowprotocol/cow-sdk'
 
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useNetworkId } from 'state/network'
@@ -9,14 +10,14 @@ jest.mock('state/network', () => ({
   useNetworkId: jest.fn(),
 }))
 
-jest.mock('../../explorer/api', () => ({
-  web3: { eth: { ens: { getAddress: jest.fn() } } },
+jest.mock('@cowprotocol/common-utils', () => ({
+  ...jest.requireActual('@cowprotocol/common-utils'),
+  getPublicClient: jest.fn(),
 }))
 
 const mockedUseNetworkId = jest.mocked(useNetworkId)
-const { web3 } = jest.requireMock('../../explorer/api') as {
-  web3: { eth: { ens: { getAddress: jest.Mock } } }
-}
+const mockedGetPublicClient = jest.mocked(getPublicClient)
+const getEnsAddress = jest.fn()
 
 const EVM_ADDRESS = '0x1111111111111111111111111111111111111111'
 const SOLANA_ADDRESS = '2c1E71jPXqgM8nJXiQpCEwGhXSVA8GTN4a1qTS1ibyLa'
@@ -35,7 +36,8 @@ async function resolve(address: string, networkId: SupportedChainId): Promise<st
 describe('useResolveEns', () => {
   beforeEach(() => {
     mockedUseNetworkId.mockReset()
-    web3.eth.ens.getAddress.mockReset()
+    getEnsAddress.mockReset()
+    mockedGetPublicClient.mockReturnValue({ getEnsAddress } as unknown as ReturnType<typeof getPublicClient>)
   })
 
   it('accepts a base58 pubkey on Solana', async () => {
@@ -44,6 +46,14 @@ describe('useResolveEns', () => {
 
   it('accepts an EVM address on an EVM chain', async () => {
     expect(await resolve(EVM_ADDRESS, SupportedChainId.MAINNET)).toBe(EVM_ADDRESS)
+  })
+
+  it('resolves an ENS name on mainnet whatever the selected EVM chain', async () => {
+    getEnsAddress.mockResolvedValue(EVM_ADDRESS)
+
+    expect(await resolve('Vitalik.eth', SupportedChainId.GNOSIS_CHAIN)).toBe(EVM_ADDRESS)
+    expect(mockedGetPublicClient).toHaveBeenCalledWith(EvmChains.MAINNET)
+    expect(getEnsAddress).toHaveBeenCalledWith({ name: ENS_NAME })
   })
 
   // Rejecting would send the page to the search screen. Accepting lets the user page open and
@@ -64,7 +74,7 @@ describe('useResolveEns', () => {
   // mounted while the chain flips underneath an in-flight lookup.
   it('ignores an ENS result that lands after switching to Solana', async () => {
     let resolveLookup: (address: string) => void = () => undefined
-    web3.eth.ens.getAddress.mockReturnValue(
+    getEnsAddress.mockReturnValue(
       new Promise<string>((res) => {
         resolveLookup = res
       }),

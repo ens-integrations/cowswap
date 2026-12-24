@@ -1,30 +1,45 @@
+import { decodeFunctionResult, encodeFunctionData, toHex } from 'viem'
 import type { Config } from 'wagmi'
 import { readContract } from 'wagmi/actions'
 
-import { namehash, normalize } from 'viem/ens'
+import { mainnet } from 'viem/chains'
+import { namehash, normalize, packetToBytes } from 'viem/ens'
 
-const REGISTRAR_ABI = [
+const UNIVERSAL_RESOLVER_ABI = [
   {
-    constant: true,
     inputs: [
       {
-        name: 'node',
-        type: 'bytes32',
+        name: 'name',
+        type: 'bytes',
+      },
+      {
+        name: 'data',
+        type: 'bytes',
+      },
+      {
+        name: 'gateways',
+        type: 'string[]',
       },
     ],
-    name: 'resolver',
+    name: 'resolveWithGateways',
     outputs: [
       {
-        name: 'resolverAddress',
+        name: 'result',
+        type: 'bytes',
+      },
+      {
+        name: 'resolver',
         type: 'address',
       },
     ],
-    payable: false,
     stateMutability: 'view',
     type: 'function',
   },
 ] as const
-const REGISTRAR_ADDRESS = '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e'
+const UNIVERSAL_RESOLVER_ADDRESS = mainnet.contracts.ensUniversalResolver.address
+
+// ENSIP-21 special-purpose URL: viem sends the CCIP-Read requests itself instead of using a batch gateway service.
+const LOCAL_BATCH_GATEWAY_URL = 'x-batch-gateway:true'
 
 const RESOLVER_ABI = [
   {
@@ -51,22 +66,22 @@ const RESOLVER_ABI = [
 ] as const
 
 /**
- * Fetches and decodes the result of an ENS contenthash lookup on mainnet to a URI
+ * Fetches the ENS contenthash record of a name on mainnet, through the ENS Universal Resolver
  * @param ensName to resolve
- * @param provider provider to use to fetch the data
+ * @param config wagmi config to use to fetch the data
  */
 export async function resolveENSContentHash(ensName: string, config: Config): Promise<string> {
-  const hash = namehash(normalize(ensName))
-  const resolverAddress = await readContract(config, {
-    abi: REGISTRAR_ABI,
-    address: REGISTRAR_ADDRESS,
-    functionName: 'resolver',
-    args: [hash],
+  const name = normalize(ensName)
+  const [result] = await readContract(config, {
+    abi: UNIVERSAL_RESOLVER_ABI,
+    address: UNIVERSAL_RESOLVER_ADDRESS,
+    functionName: 'resolveWithGateways',
+    args: [
+      toHex(packetToBytes(name)),
+      encodeFunctionData({ abi: RESOLVER_ABI, functionName: 'contenthash', args: [namehash(name)] }),
+      [LOCAL_BATCH_GATEWAY_URL],
+    ],
   })
-  return readContract(config, {
-    abi: RESOLVER_ABI,
-    address: resolverAddress,
-    functionName: 'contenthash',
-    args: [hash],
-  })
+
+  return decodeFunctionResult({ abi: RESOLVER_ABI, functionName: 'contenthash', data: result })
 }

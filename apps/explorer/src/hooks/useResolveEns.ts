@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react'
 
-import { isSolanaAddress, isSolanaChain } from '@cowprotocol/cow-sdk'
+import { getPublicClient } from '@cowprotocol/common-utils'
+import { EvmChains, isSolanaAddress, isSolanaChain } from '@cowprotocol/cow-sdk'
 
 import { useNetworkId } from 'state/network'
 import { isEns } from 'utils'
+import { normalize } from 'viem/ens'
 import { isAddress } from 'web3-utils'
-
-import { web3 } from '../explorer/api'
 
 interface AddressAccount {
   address: string | null
@@ -52,13 +52,10 @@ export function useResolveEns(address: string | undefined): AddressAccount | und
 }
 
 async function resolveENS(name: string): Promise<string | null> {
-  if (!web3) return null
-
   try {
-    const address = await web3.eth.ens.getAddress(name)
-    return address && address.length > 0 ? address : null
+    return await getPublicClient(EvmChains.MAINNET).getEnsAddress({ name: normalize(name) })
   } catch (e) {
-    console.error(`[web3:api] Could not resolve ${name} ENS. `, e)
+    console.error(`[useResolveEns] Could not resolve ${name} ENS. `, e)
     return null
   }
 }
